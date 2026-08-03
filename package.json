@@ -1,19 +1,9 @@
 {
   "name": "pontmore-escrow-client",
   "version": "1.0.0",
-  "description": "Pontmore escrow test client — discovers escrows on Nostr and tests funding models with real Lightning payments via QR invoices",
-  "main": "index.js",
+  "description": "Pontmore escrow test client — web UI to discover escrows on Nostr and test funding models with real Lightning payments via QR invoices",
   "scripts": {
-    "start": "node index.js",
-    "discover": "node index.js discover",
-    "web": "node web-server.js"
-  },
-  "dependencies": {
-    "@noble/curves": "^1.6.0",
-    "@noble/hashes": "^1.5.0",
-    "@scure/base": "^1.1.9",
-    "dotenv": "^16.4.5",
-    "qrcode-terminal": "^0.12.0",
-    "ws": "^8.21.1"
+    "web": "node web-server.js",
+    "start": "node web-server.js"
   }
 }

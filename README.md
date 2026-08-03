@@ -1,18 +1,20 @@
 # Pontmore Escrow Test Client
 
-A simple CLI that discovers Pontmore escrow services on Nostr and tests all three
+A web UI that discovers Pontmore escrow services on Nostr and tests all three
 funding models with **real Lightning payments**. Invoices are displayed as
-**QR codes** in the terminal — scan them with any Lightning wallet to pay.
+**QR codes** in the browser — scan them with any Lightning wallet to pay.
 Payouts go to Lightning addresses you provide.
 
 ## Quick start
 
 ```bash
 cd ~/Desktop/pontmore-escrow-client
-npm install
-cp .env.example .env        # edit if needed
-node index.js
+npm run web
+# open http://localhost:5173
 ```
+
+No dependencies to install — all crypto and QR rendering run client-side in the
+browser via CDN imports. The only server-side code is a tiny static file server.
 
 ## What it does
 
@@ -26,21 +28,6 @@ node index.js
 6. It **releases** funds to the counterparty via `mutual_consent` (signed by all
    participants the client generated) — the service pays out to the LN address
    you provided.
-
-## Commands
-
-```bash
-node index.js                 # interactive: discover → select → test
-node index.js discover        # just list escrow services found on Nostr
-```
-
-## Environment (`.env`)
-
-| Variable | Description |
-| --- | --- |
-| `NOSTR_RELAYS` | Comma-separated relays for discovery (default: `wss://nos.lol,wss://relay.damus.io`). |
-| `SERVICE_ENDPOINT` | Skip discovery and use this endpoint directly (e.g. `https://standalone-escrow.onrender.com/pontmore/v1`). |
-| `MY_LN_ADDRESS` | Your default Lightning address for refunds/payouts (prompted if blank). |
 
 ## Funding models
 
