@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pontmore Escrow Client</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>⚡ Pontmore Escrow Client</h1>
+    <p class="subtitle">Discover escrows on Nostr · Test funding models · Real Lightning payments</p>
+  </header>
+
+  <!-- Step 1: Discover -->
+  <section id="step-discover" class="step active">
+    <h2><span class="step-num">1</span> Discover Escrow Services</h2>
+    <div class="step-body">
+      <div class="form-row">
+        <label>Nostr relays (comma-separated)</label>
+        <input type="text" id="relays-input" value="wss://nos.lol,wss://relay.damus.io">
+      </div>
+      <div class="form-row">
+        <label>Or enter service endpoint directly (optional)</label>
+        <input type="text" id="endpoint-input" placeholder="https://standalone-escrow.onrender.com/pontmore/v1">
+      </div>
+      <button id="btn-discover" class="btn btn-primary">Discover Escrows</button>
+      <div id="discover-results"></div>
+    </div>
+  </section>
+
+  <!-- Step 2: Configure -->
+  <section id="step-config" class="step">
+    <h2><span class="step-num">2</span> Configure Escrow</h2>
+    <div class="step-body">
+      <div id="selected-service" class="info-box"></div>
+      <div class="form-row">
+        <label>Funding model</label>
+        <select id="model-select">
+          <option value="single_funder">single_funder — one funder</option>
+          <option value="two_party">two_party — two funders</option>
+          <option value="n_of_m">n_of_m — M of N funders</option>
+        </select>
+      </div>
+      <div class="form-row" id="threshold-row" style="display:none">
+        <label>Threshold (M) of Participant count (N)</label>
+        <div class="inline-inputs">
+          <input type="number" id="threshold-input" value="2" min="1">
+          <span>of</span>
+          <input type="number" id="participants-input" value="3" min="2">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Amount in sats</label>
+        <input type="number" id="amount-input" value="1000" min="1">
+      </div>
+      <div class="form-row">
+        <label>Your refund Lightning address</label>
+        <input type="text" id="refund-addr-input" placeholder="you@blink.sv">
+      </div>
+      <div class="form-row">
+        <label>Counterparty payout Lightning address (where release funds go)</label>
+        <input type="text" id="payout-addr-input" placeholder="recipient@blink.sv">
+      </div>
+      <button id="btn-create" class="btn btn-primary">Create Escrow & Start</button>
+    </div>
+  </section>
+
+  <!-- Step 3: Funding -->
+  <section id="step-fund" class="step">
+    <h2><span class="step-num">3</span> Fund the Escrow</h2>
+    <div class="step-body">
+      <div id="escrow-info" class="info-box"></div>
+      <div id="invoices-area"></div>
+      <div id="funding-status" class="status-area"></div>
+    </div>
+  </section>
+
+  <!-- Step 4: Release -->
+  <section id="step-release" class="step">
+    <h2><span class="step-num">4</span> Release Funds</h2>
+    <div class="step-body">
+      <p>The escrow is <strong class="state-funded">FUNDED</strong>. Release the funds to the counterparty?</p>
+      <button id="btn-release" class="btn btn-primary">Release via mutual_consent</button>
+      <button id="btn-refund" class="btn btn-warn">Refund to creator</button>
+      <div id="release-result" class="status-area"></div>
+    </div>
+  </section>
+
+  <!-- Step 5: Done -->
+  <section id="step-done" class="step">
+    <h2><span class="step-num">✓</span> Complete</h2>
+    <div class="step-body">
+      <div id="done-result" class="info-box"></div>
+      <button id="btn-restart" class="btn">Start New Test</button>
+    </div>
+  </section>
+
+  <div id="toast"></div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
