@@ -69,6 +69,7 @@ header h1 { font-size: 1.6rem; }
   font-family: inherit;
 }
 .form-row input:focus, .form-row select:focus { border-color: var(--accent); outline: none; }
+.field-help { color: var(--muted); font-size: 0.8rem; margin-top: 6px; }
 .inline-inputs { display: flex; align-items: center; gap: 10px; }
 .inline-inputs input { width: 80px; }
 .inline-inputs span { color: var(--muted); }
@@ -103,6 +104,7 @@ header h1 { font-size: 1.6rem; }
   word-break: break-all;
 }
 .info-box .label { color: var(--muted); }
+.error-detail { color: var(--red); font-size: 0.8rem; overflow-wrap: anywhere; }
 
 .status-area { margin-top: 16px; }
 

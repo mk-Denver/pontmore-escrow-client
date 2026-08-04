@@ -42,6 +42,7 @@
           <option value="two_party">two_party — two funders</option>
           <option value="n_of_m">n_of_m — M of N funders</option>
         </select>
+        <p id="model-help" class="field-help">A counterparty joins, but only the creator pays an invoice.</p>
       </div>
       <div class="form-row" id="threshold-row" style="display:none">
         <label>Threshold (M) of Participant count (N)</label>
@@ -56,12 +57,14 @@
         <input type="number" id="amount-input" value="1000" min="1">
       </div>
       <div class="form-row">
-        <label>Your refund Lightning address</label>
+        <label>Creator refund Lightning address</label>
         <input type="text" id="refund-addr-input" placeholder="you@blink.sv">
       </div>
+      <div id="participant-refunds"></div>
       <div class="form-row">
-        <label>Counterparty payout Lightning address (where release funds go)</label>
+        <label>Release payout Lightning address</label>
         <input type="text" id="payout-addr-input" placeholder="recipient@blink.sv">
+        <p class="field-help">Used only when funds are released. It is separate from participant refund addresses.</p>
       </div>
       <button id="btn-create" class="btn btn-primary">Create Escrow & Start</button>
     </div>
@@ -83,7 +86,7 @@
     <div class="step-body">
       <p>The escrow is <strong class="state-funded">FUNDED</strong>. Release the funds to the counterparty?</p>
       <button id="btn-release" class="btn btn-primary">Release via mutual_consent</button>
-      <button id="btn-refund" class="btn btn-warn">Refund to creator</button>
+      <button id="btn-refund" class="btn btn-warn">Refund funded participants</button>
       <div class="form-row" id="dispute-row" style="margin-top:16px">
         <label>Dispute reason (optional)</label>
         <input type="text" id="dispute-reason-input" placeholder="Describe the dispute…">
