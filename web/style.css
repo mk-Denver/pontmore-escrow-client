@@ -88,6 +88,8 @@ header h1 { font-size: 1.6rem; }
 .btn-primary:hover { background: #6a4fe0; }
 .btn-warn { background: var(--amber); border-color: var(--amber); color: #1a1a24; }
 .btn-warn:hover { background: #e0ae20; }
+.btn-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn-danger:hover { background: #e55555; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .info-box {
@@ -134,6 +136,7 @@ header h1 { font-size: 1.6rem; }
 .state-funded { color: var(--green); }
 .state-settled { color: #60a5fa; }
 .state-cancelled { color: var(--red); }
+.state-disputed { color: var(--amber); }
 
 #toast {
   position: fixed;

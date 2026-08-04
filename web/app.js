@@ -89,19 +89,21 @@ function queryRelay(relay, timeoutMs, seen) {
 // Release decision (mutual_consent)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function canonicalMsg(escrowId, action, recipient, nonce, ts) {
-  return `pontmore-escrow:v1:${escrowId}:${action}:${recipient}:none:${nonce}:${ts}`;
+function canonicalMsg(escrowId, action, recipient, nonce, ts, disputeReason = 'none') {
+  return `pontmore-escrow:v1:${escrowId}:${action}:${recipient}:${disputeReason}:${nonce}:${ts}`;
 }
 
-function mutualConsent(escrowId, action, recipient, participants) {
+function mutualConsent(escrowId, action, recipient, participants, disputeReason) {
   const nonce = 'n-' + Math.random().toString(36).slice(2) + '-' + Date.now();
   const ts = Math.floor(Date.now() / 1000);
-  const canonical = canonicalMsg(escrowId, action, recipient, nonce, ts);
+  const canonical = canonicalMsg(escrowId, action, recipient, nonce, ts, disputeReason);
   const signatures = participants.map((p) => ({
     pubkey: p.pub,
     signature: hx(schnorr.sign(sha256(new TextEncoder().encode(canonical)), bx(p.priv))),
   }));
-  return { escrow_id: escrowId, release_decision: 'mutual_consent', recipient, nonce, timestamp: ts, signatures };
+  const body = { escrow_id: escrowId, release_decision: action === 'dispute' ? 'dispute' : 'mutual_consent', recipient, nonce, timestamp: ts, signatures };
+  if (disputeReason) body.dispute_reason = disputeReason;
+  return body;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -353,6 +355,24 @@ $('btn-refund').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = 'Refund to creator';
+  }
+});
+
+$('btn-dispute').addEventListener('click', async () => {
+  const btn = $('btn-dispute');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Raising dispute…';
+  try {
+    const reason = $('dispute-reason-input').value.trim() || 'unresolved disagreement';
+    const body = mutualConsent(state.escrowId, 'dispute', 'none', state.participants, reason);
+    const result = await apiRequest(state.endpoint, 'POST', '/dispute', body, state.creator.priv);
+    $('release-result').innerHTML = `<span class="state-disputed">⚠ Dispute raised!</span> State: ${result.state}`;
+    showDone('dispute', result);
+  } catch (err) {
+    $('release-result').innerHTML = `<span class="state-cancelled">✗ ${err.message}</span>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Raise Dispute';
   }
 });
 

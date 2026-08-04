@@ -84,6 +84,11 @@
       <p>The escrow is <strong class="state-funded">FUNDED</strong>. Release the funds to the counterparty?</p>
       <button id="btn-release" class="btn btn-primary">Release via mutual_consent</button>
       <button id="btn-refund" class="btn btn-warn">Refund to creator</button>
+      <div class="form-row" id="dispute-row" style="margin-top:16px">
+        <label>Dispute reason (optional)</label>
+        <input type="text" id="dispute-reason-input" placeholder="Describe the dispute…">
+      </div>
+      <button id="btn-dispute" class="btn btn-danger">Raise Dispute</button>
       <div id="release-result" class="status-area"></div>
     </div>
   </section>
