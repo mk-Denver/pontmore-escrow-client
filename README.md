@@ -20,44 +20,25 @@ browser via CDN imports. The only server-side code is a tiny static file server.
 
 1. **Discovers** escrow services by querying Nostr relays for `kind 30361`
    descriptor events (Pontmore protocol).
-2. You **pick a service**, a **funding model**, and an **amount in sats**.
-3. It **creates** the escrow and automatically **joins** generated counterparties
-   with the invitation token. In `single_funder`, the counterparty participates
-   in settlement but only the creator receives a funding invoice.
-4. It fetches **funding instructions** and displays each BOLT11 invoice as a
+2. You **pick a service** and an **amount in sats**.
+3. It generates ephemeral keypairs for the creator **and** a counterparty up
+   front, then **creates** the escrow (`single_funder`) declaring the
+   counterparty's pubkey in `participant_pubkeys`. The response issues one
+   signer-bound, single-use `enrollment_token`; the counterparty **joins** with
+   its own token (signed by its own key). Only the creator receives a funding
+   invoice.
+4. It fetches **funding instructions** and displays the BOLT11 invoice as a
    **QR code** — scan & pay with your Lightning wallet.
-5. It **polls** `fund_status` until the escrow is `FUNDED`.
-6. It **releases** funds to the counterparty via `mutual_consent` (signed by all
-   participants the client generated) — the service pays out to the LN address
-   you provided.
+5. It **polls** `fund_status` until the escrow is `funded`/`active`.
+6. It **releases** funds to the counterparty via `mutual_consent` (signed by
+   both participants the client generated) — the service pays out to the
+   counterparty's `refund_ln_address`. You can also **refund** to the creator or
+   **raise a dispute** (PIP-03).
 
-## Funding models
-
-| Model | Who funds | QR invoices shown |
-| --- | --- | --- |
-| `single_funder` | Creator only | 1 (creator) |
-| `two_party` | Creator + 1 counterparty | 2 (one each) |
-| `n_of_m` | Creator + N−1 joiners | N (one per funder); escrow is FUNDED when M are paid |
-
-For `n_of_m` you'll be prompted for threshold (M) and participant count (N) —
-these are always client-defined.
-
-The selected funding model is sent explicitly on every create request. This is
-important when testing a service whose deployment default is `single_funder`.
-For mock integration tests, run the escrow service with `BLINK_MODE=mock`; in
-the browser, invoices are real BOLT11 invoices when a real Blink backend is used.
-
-For `two_party` and `n_of_m`, every generated funder has a separate refund
-Lightning address. Only participants whose invoices were paid are refunded.
-The release payout address is a different value and must not be used as a
-participant's refund destination.
-
-The join request therefore sends both `refund_ln_address` and
-`payout_ln_address`. The escrow service must preserve the joiner's
-`refund_ln_address` on its `escrow_funders` row and use `payout_ln_address` as
-the release destination. Older service versions that interpret
-`refund_ln_address` as the payout address must be upgraded before testing
-multi-funder refunds.
+This client tests **`single_funder` only** — the creator funds the escrow; the
+counterparty participates in settlement but does not fund. For mock integration
+tests, run the escrow service with `BLINK_MODE=mock`; in the browser, invoices
+are real BOLT11 invoices when a real Blink backend is used.
 
 ## Netlify deployment
 
@@ -66,19 +47,11 @@ build step. Import the repository in Netlify, or run `netlify deploy --prod`
 from the repository root. The selected escrow service must use HTTPS and allow
 the deployed Netlify origin through CORS.
 
-### Two-party backend requirements
-
-The browser cannot provide the multi-funder database state. The service backing
-the Netlify site must have the current escrow schema applied, especially the
-`escrow_funders` table and its indexes. If `single_funder` works but selecting
-`two_party` returns HTTP 500, inspect the service logs for errors such as
-`relation "escrow_funders" does not exist`, then apply the service repository's
-`schema.sql` in Supabase and redeploy or restart the service.
-
 ## Notes
 
-- The client generates **ephemeral Nostr keypairs** for each participant and
-  signs NIP-98 auth + `mutual_consent` release decisions. No operator key needed.
+- The client generates **ephemeral Nostr keypairs** for the creator and
+  counterparty, and signs NIP-98 auth + `mutual_consent` release decisions. No
+  operator key needed.
 - **Real sats move**: you pay the QR invoice from your wallet; on release the
   service pays out to the LN address you gave. Use small amounts for testing.
 - The service must be running with a real (or mock) Blink backend and Supabase.

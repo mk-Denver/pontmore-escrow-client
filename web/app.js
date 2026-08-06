@@ -96,21 +96,23 @@ function queryRelay(relay, timeoutMs, seen) {
 // Release decision (mutual_consent)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function canonicalMsg(escrowId, action, recipient, nonce, ts, disputeReason = 'none') {
-  return `pontmore-escrow:v1:${escrowId}:${action}:${recipient}:${disputeReason}:${nonce}:${ts}`;
+// Canonical message per x-pontmore-release-decisions:
+// pontmore-escrow:v1:<escrow_id>:<action>:<recipient>:<result_hash>:<nonce>:<timestamp>
+// For mutual_consent there is no verifiable result, so result_hash is empty.
+function canonicalMsg(escrowId, action, recipient, nonce, ts, resultHash = '') {
+  return `pontmore-escrow:v1:${escrowId}:${action}:${recipient}:${resultHash}:${nonce}:${ts}`;
 }
 
-function mutualConsent(escrowId, action, recipient, participants, disputeReason) {
+function mutualConsent(escrowId, action, recipient, participants) {
   const nonce = 'n-' + Math.random().toString(36).slice(2) + '-' + Date.now();
   const ts = Math.floor(Date.now() / 1000);
-  const canonical = canonicalMsg(escrowId, action, recipient, nonce, ts, disputeReason);
+  const canonical = canonicalMsg(escrowId, action, recipient, nonce, ts, '');
   const signatures = participants.map((p) => ({
     pubkey: p.pub,
     signature: hx(schnorr.sign(sha256(new TextEncoder().encode(canonical)), bx(p.priv))),
   }));
-  const body = { escrow_id: escrowId, release_decision: action === 'dispute' ? 'dispute' : 'mutual_consent', recipient, nonce, timestamp: ts, signatures };
-  if (disputeReason) body.dispute_reason = disputeReason;
-  return body;
+  const decision = { release_decision: 'mutual_consent', recipient, nonce, timestamp: ts, signatures };
+  return { escrow_id: escrowId, decision };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -124,10 +126,10 @@ let state = {
   creator: null,
   participants: [],
   escrowId: '',
-  invitationToken: '',
   funders: [],
   participantCount: null,
   fundingThreshold: null,
+  dispute: null,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -212,102 +214,59 @@ function selectServiceDirect(endpoint) {
 // Step 2: Configure & Create
 // ─────────────────────────────────────────────────────────────────────────────
 
-$('model-select').addEventListener('change', (e) => {
-  $('threshold-row').style.display = e.target.value === 'n_of_m' ? '' : 'none';
-  $('model-help').textContent = e.target.value === 'single_funder'
-    ? 'A counterparty joins, but only the creator pays an invoice.'
-    : e.target.value === 'two_party'
-      ? 'The creator and one counterparty each pay an invoice.'
-      : 'The creator and N−1 joiners receive invoices. The escrow funds after M invoices are paid.';
-  renderParticipantRefundInputs();
-});
-
-$('participants-input').addEventListener('input', renderParticipantRefundInputs);
-
-function renderParticipantRefundInputs() {
-  const area = $('participant-refunds');
-  const model = $('model-select').value;
-  if (model === 'single_funder') {
-    area.innerHTML = '';
-    return;
-  }
-
-  const participantCount = model === 'two_party'
-    ? 2
-    : Math.max(parseInt($('participants-input').value, 10) || 2, 2);
-  const previous = Array.from(area.querySelectorAll('input')).map((input) => input.value);
-  area.innerHTML = Array.from({ length: participantCount - 1 }, (_, i) => `
-    <div class="form-row">
-      <label>Participant ${i + 2} refund Lightning address</label>
-      <input type="text" class="participant-refund-input" value="${escapeHtml(previous[i] || '')}" placeholder="participant${i + 2}@blink.sv">
-    </div>
-  `).join('');
-}
-
 $('btn-create').addEventListener('click', async () => {
   const btn = $('btn-create');
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Creating…';
   try {
-    state.model = $('model-select').value;
+    state.model = 'single_funder';
     state.amountSats = getNumberInput('amount-input', 'Amount');
+    state.fundingThreshold = null;
+    state.participantCount = 2;
     const refundAddr = $('refund-addr-input').value.trim();
-    const payoutAddr = $('payout-addr-input').value.trim();
-    if (!refundAddr || !payoutAddr) throw new Error('Lightning addresses are required');
-    const participantRefundAddrs = Array.from(document.querySelectorAll('.participant-refund-input'))
-      .map((input) => input.value.trim());
+    const counterpartyAddr = $('counterparty-addr-input').value.trim();
+    if (!refundAddr) throw new Error('Creator refund Lightning address is required');
+    if (!counterpartyAddr) throw new Error('Counterparty Lightning address is required');
 
+    // Generate the creator plus one counterparty up front so the counterparty's
+    // pubkey can be declared in participant_pubkeys on the create request.
     const creator = genKeypair();
     state.creator = creator;
-    state.participants = [creator];
+    const counterparty = genKeypair();
+    state.participants = [creator, counterparty];
 
-    // Build create body
     const createBody = {
       amount_sats: state.amountSats,
-      description: `UI test: ${state.model}`,
+      description: 'UI test: single_funder',
       refund_ln_address: refundAddr,
+      funding_model: 'single_funder',
+      participant_pubkeys: [counterparty.pub],
+      idempotency_key: 'idem-' + Math.random().toString(36).slice(2) + '-' + Date.now(),
     };
-    createBody.funding_model = state.model;
-    if (state.model === 'n_of_m') {
-      createBody.funding_threshold = getNumberInput('threshold-input', 'Funding threshold');
-      createBody.participant_count = getNumberInput('participants-input', 'Participant count');
-      if (createBody.funding_threshold > createBody.participant_count) {
-        throw new Error('Funding threshold cannot exceed participant count');
-      }
-    }
-    state.fundingThreshold = createBody.funding_threshold ?? null;
-    state.participantCount = createBody.participant_count ?? 2;
-    if (state.model !== 'single_funder') {
-      if (participantRefundAddrs.length !== state.participantCount - 1 || participantRefundAddrs.some((address) => !address)) {
-        throw new Error('A refund Lightning address is required for every funding participant');
-      }
-    }
 
     const created = await apiRequest(state.endpoint, 'POST', '/create', createBody, creator.priv);
     state.escrowId = created.escrow_id;
-    state.invitationToken = created.invitation_token;
 
-    // Every escrow binds a counterparty; n_of_m binds N−1 joiners in total.
-    const joinersNeeded = state.participantCount - 1;
-
-    for (let i = 0; i < joinersNeeded; i++) {
-      const j = genKeypair();
-      await apiRequest(state.endpoint, 'POST', '/create', {
-        amount_sats: state.amountSats,
-        invitation_token: state.invitationToken,
-        refund_ln_address: participantRefundAddrs[i] || payoutAddr,
-        payout_ln_address: payoutAddr,
-        description: `UI test participant ${i + 1}`,
-      }, j.priv);
-      state.participants.push(j);
+    // The response issues one signer-bound, single-use enrollment token for the
+    // declared counterparty. The counterparty joins with its own token, signed
+    // by its own key.
+    const enrollments = Array.isArray(created.enrollments) ? created.enrollments : [];
+    const enrollment = enrollments[0];
+    if (!enrollment || !enrollment.enrollment_token) {
+      throw new Error('No enrollment token returned for the counterparty');
     }
+    await apiRequest(state.endpoint, 'POST', '/create', {
+      enrollment_token: enrollment.enrollment_token,
+      refund_ln_address: counterpartyAddr,
+    }, counterparty.priv);
 
     // Show escrow info & get funding instructions
     $('escrow-info').innerHTML = `
       <div><span class="label">Escrow ID:</span> ${state.escrowId}</div>
-      <div><span class="label">Model:</span> ${state.model}${state.model !== 'single_funder' ? ` (${state.fundingThreshold ?? 2}/${state.participantCount})` : ''}</div>
+      <div><span class="label">Model:</span> single_funder</div>
       <div><span class="label">Amount:</span> ${state.amountSats} sats</div>
-      <div><span class="label">Participants:</span> ${state.participants.length}</div>
+      <div><span class="label">Participants:</span> 2</div>
+      ${created.funding_deadline ? `<div><span class="label">Funding deadline:</span> ${created.funding_deadline}</div>` : ''}
     `;
 
     await showFundingInstructions();
@@ -337,26 +296,21 @@ async function showFundingInstructions() {
   area.innerHTML = '';
   state.funders = [];
 
-  // single_funder has one invoice; multi-party models have one per participant.
-  const funders = state.model === 'single_funder' ? [state.creator] : state.participants;
-  for (let i = 0; i < funders.length; i++) {
-    const fi = await apiRequest(state.endpoint, 'POST', '/funding_instructions', { escrow_id: state.escrowId }, funders[i].priv);
-    state.funders.push(fi);
+  // single_funder: only the creator receives a funding invoice.
+  const fi = await apiRequest(state.endpoint, 'POST', '/funding_instructions', { escrow_id: state.escrowId }, state.creator.priv);
+  state.funders.push(fi);
 
-    const card = document.createElement('div');
-    card.className = 'invoice-card';
-    const label = i === 0 ? 'creator' : `joiner ${i}`;
-    card.innerHTML = `
-      <div class="inv-label">Funder ${i + 1} (${label}) — pay ${fi.amount_sats} sats</div>
-      <canvas id="qr-${i}"></canvas>
-      <div class="inv-amount">Amount: ${fi.amount_sats} sats</div>
-      <div class="inv-bolt11">${fi.payment_request}</div>
-    `;
-    area.appendChild(card);
+  const card = document.createElement('div');
+  card.className = 'invoice-card';
+  card.innerHTML = `
+    <div class="inv-label">Creator — pay ${fi.amount_sats} sats</div>
+    <canvas id="qr-0"></canvas>
+    <div class="inv-amount">Amount: ${fi.amount_sats} sats</div>
+    <div class="inv-bolt11">${fi.payment_request}</div>
+  `;
+  area.appendChild(card);
 
-    const canvas = $(`qr-${i}`);
-    await QRCode.toCanvas(canvas, fi.payment_request, { width: 260, margin: 1, color: { dark: '#000', light: '#fff' } });
-  }
+  await QRCode.toCanvas($('qr-0'), fi.payment_request, { width: 260, margin: 1, color: { dark: '#000', light: '#fff' } });
 }
 
 async function pollFundingStatus() {
@@ -364,22 +318,19 @@ async function pollFundingStatus() {
   statusEl.innerHTML = '<span class="spinner"></span> Waiting for payment…';
   for (let i = 0; i < 100; i++) {
     try {
-      // Multi-party payment state is updated per caller, so every funder must
-      // report status before the aggregate can reach its funding threshold.
-      const funders = state.model === 'single_funder' ? [state.creator] : state.participants;
-      let status;
-      for (const funder of funders) {
-        status = await apiRequest(state.endpoint, 'POST', '/fund_status', { escrow_id: state.escrowId }, funder.priv);
-        if (status.funded || status.state === 'FUNDED' || status.state === 'CANCELLED') break;
-      }
-      if (status.funded || status.state === 'FUNDED') {
-        statusEl.innerHTML = `<span class="paid-badge">✓ Funded!</span> State: ${status.state}` +
-          (status.funded_count != null ? ` (${status.funded_count}/${status.total_funders})` : '');
+      const status = await apiRequest(state.endpoint, 'POST', '/fund_status', { escrow_id: state.escrowId }, state.creator.priv);
+      if (status.funded || status.state === 'active') {
+        statusEl.innerHTML = `<span class="paid-badge">✓ Funded!</span> State: ${status.state}`;
+        populateDisputeBySelect();
         showStep('step-release');
         return;
       }
-      if (status.state === 'CANCELLED') {
+      if (status.state === 'canceled') {
         statusEl.innerHTML = '<span class="state-cancelled">✗ Escrow was cancelled.</span>';
+        return;
+      }
+      if (status.state === 'released' || status.state === 'refunded') {
+        statusEl.innerHTML = `<span class="state-settled">Escrow already settled (${status.state}).</span>`;
         return;
       }
     } catch {}
@@ -389,8 +340,15 @@ async function pollFundingStatus() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Step 4: Release / Refund
+// Step 4: Release / Refund / Dispute
 // ─────────────────────────────────────────────────────────────────────────────
+
+function populateDisputeBySelect() {
+  const sel = $('dispute-by-select');
+  if (!sel) return;
+  sel.innerHTML = state.participants.map((p, i) =>
+    `<option value="${i}">Participant ${i + 1} — ${p.pub.slice(0, 16)}…</option>`).join('');
+}
 
 $('btn-release').addEventListener('click', async () => {
   const btn = $('btn-release');
@@ -422,7 +380,23 @@ $('btn-refund').addEventListener('click', async () => {
     $('release-result').innerHTML = `<span class="state-cancelled">✗ ${err.message}</span>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Refund funded participants';
+    btn.textContent = 'Refund to creator';
+  }
+});
+
+$('btn-cancel').addEventListener('click', async () => {
+  const btn = $('btn-cancel');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Cancelling…';
+  try {
+    const result = await apiRequest(state.endpoint, 'POST', '/cancel', { escrow_id: state.escrowId }, state.creator.priv);
+    $('funding-status').innerHTML = `<span class="state-cancelled">✓ Cancelled. State: ${result.state}</span>`;
+    showDone('cancel', result);
+  } catch (err) {
+    toast(err.message, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Cancel Escrow';
   }
 });
 
@@ -431,11 +405,22 @@ $('btn-dispute').addEventListener('click', async () => {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Raising dispute…';
   try {
-    const reason = $('dispute-reason-input').value.trim() || 'unresolved disagreement';
-    const body = mutualConsent(state.escrowId, 'dispute', 'none', state.participants, reason);
-    const result = await apiRequest(state.endpoint, 'POST', '/dispute', body, state.creator.priv);
-    $('release-result').innerHTML = `<span class="state-disputed">⚠ Dispute raised!</span> State: ${result.state}`;
-    showDone('dispute', result);
+    const disputeClass = $('dispute-class-select').value;
+    const summary = $('dispute-summary-input').value.trim();
+    const byIndex = parseInt($('dispute-by-select').value, 10);
+    const raiser = state.participants[byIndex] || state.creator;
+    const body = { escrow_id: state.escrowId, dispute_class: disputeClass };
+    if (summary) body.summary = summary;
+    const result = await apiRequest(state.endpoint, 'POST', '/disputes', body, raiser.priv);
+    const openedBy = result.dispute_opened_by ? result.dispute_opened_by.slice(0, 20) + '…' : 'n/a';
+    state.dispute = {
+      class: result.dispute_class || disputeClass,
+      openedBy: result.dispute_opened_by || raiser.pub,
+      openedAt: result.dispute_opened_at || 'n/a',
+      raisedByLabel: byIndex === 0 ? 'creator' : 'counterparty',
+    };
+    $('release-result').innerHTML = `<span class="state-disputed">⚠ Dispute raised!</span> State: ${result.state}<br>Class: ${escapeHtml(state.dispute.class)}<br>Opened by: ${escapeHtml(openedBy)} (${state.dispute.raisedByLabel})<br>At: ${escapeHtml(state.dispute.openedAt)}<br><br><span class="spinner"></span> Waiting for operator resolution…`;
+    pollDisputeResolution();
   } catch (err) {
     $('release-result').innerHTML = `<span class="state-cancelled">✗ ${err.message}</span>`;
   } finally {
@@ -444,20 +429,84 @@ $('btn-dispute').addEventListener('click', async () => {
   }
 });
 
+// The escrow service resolves a dispute server-side via the operator
+// /operator/disputes/:id/resolve endpoint (PIP-03). The client cannot call that
+// endpoint, so it polls fund_status until the instance leaves the disputed
+// state. The FundStatusResponse does not expose the operator's decision payload,
+// payout recipient, or amounts, so the outcome is inferred from the terminal
+// state for single_funder: released → counterparty paid, refunded → creator
+// refunded.
+async function pollDisputeResolution() {
+  const el = $('release-result');
+  for (let i = 0; i < 200; i++) {
+    await sleep(3000);
+    try {
+      const status = await apiRequest(state.endpoint, 'POST', '/fund_status', { escrow_id: state.escrowId }, state.creator.priv);
+      if (status.state !== 'disputed') {
+        showDisputeResolution(status);
+        return;
+      }
+    } catch {}
+  }
+  el.innerHTML += '<br><span class="pending-badge">Timed out waiting for operator resolution.</span>';
+}
+
+function showDisputeResolution(status) {
+  const terminal = status.state;
+  const observedAt = new Date().toISOString();
+  // single_funder outcome inference
+  let recipient, outcome;
+  if (terminal === 'released') {
+    recipient = 'counterparty';
+    outcome = 'funds released to the counterparty';
+  } else if (terminal === 'refunded') {
+    recipient = 'creator';
+    outcome = 'funds refunded to the creator';
+  } else {
+    recipient = 'n/a';
+    outcome = `transitioned to ${terminal}`;
+  }
+
+  $('release-result').innerHTML = `
+    <span class="state-settled">✓ Dispute resolved by operator</span>
+    <div class="resolution-panel">
+      <div><span class="label">Dispute class:</span> ${escapeHtml(state.dispute.class)}</div>
+      <div><span class="label">Raised by:</span> ${escapeHtml(state.dispute.raisedByLabel)} (${state.dispute.openedBy.slice(0, 20)}…)</div>
+      <div><span class="label">Dispute opened at:</span> ${escapeHtml(state.dispute.openedAt)}</div>
+      <div><span class="label">Operator decision:</span> ${terminal === 'released' ? 'release' : 'refund'} → ${escapeHtml(outcome)}</div>
+      <div><span class="label">Recipient:</span> ${recipient}</div>
+      <div><span class="label">Final state:</span> ${terminal}</div>
+      <div><span class="label">Resolved (observed) at:</span> ${observedAt}</div>
+    </div>
+    <p class="field-help">The service does not expose the operator's decision payload, payout amount, or exact resolution time. Recipient and outcome are inferred from the terminal state for single_funder; the timestamp is when this client detected the transition.</p>
+  `;
+  showDone('dispute', { state: terminal, payout: null, _resolution: { recipient, outcome, observedAt } });
+}
+
 function showDone(action, result) {
+  let extra = '';
+  if (action === 'dispute' && state.dispute) {
+    const r = result._resolution || {};
+    extra = `
+      <div><span class="label">Dispute class:</span> ${escapeHtml(state.dispute.class)}</div>
+      <div><span class="label">Raised by:</span> ${escapeHtml(state.dispute.raisedByLabel)}</div>
+      <div><span class="label">Operator decision:</span> ${escapeHtml(r.outcome || result.state)}</div>
+      <div><span class="label">Recipient:</span> ${escapeHtml(r.recipient || 'n/a')}</div>
+      <div><span class="label">Resolved (observed) at:</span> ${escapeHtml(r.observedAt || 'n/a')}</div>
+    `;
+  }
   $('done-result').innerHTML = `
     <div><span class="label">Escrow:</span> ${state.escrowId}</div>
     <div><span class="label">Model:</span> ${state.model}</div>
     <div><span class="label">Action:</span> ${action}</div>
     <div><span class="label">Final state:</span> ${result.state}</div>
     <div><span class="label">Payout:</span> ${JSON.stringify(result.payout || result.refunds || 'n/a')}</div>
+    ${extra}
   `;
   showStep('step-done');
 }
 
 $('btn-restart').addEventListener('click', () => {
-  state = { endpoint: '', model: '', amountSats: 0, creator: null, participants: [], escrowId: '', invitationToken: '', funders: [], participantCount: null, fundingThreshold: null };
+  state = { endpoint: '', model: '', amountSats: 0, creator: null, participants: [], escrowId: '', funders: [], participantCount: null, fundingThreshold: null, dispute: null };
   showStep('step-discover');
 });
-
-renderParticipantRefundInputs();

@@ -24,6 +24,7 @@ body {
 header { text-align: center; margin-bottom: 32px; }
 header h1 { font-size: 1.6rem; }
 .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+.scope-note { color: var(--amber); font-size: 0.8rem; margin-top: 6px; }
 
 .step {
   background: var(--panel);
@@ -139,6 +140,20 @@ header h1 { font-size: 1.6rem; }
 .state-settled { color: #60a5fa; }
 .state-cancelled { color: var(--red); }
 .state-disputed { color: var(--amber); }
+
+.divider { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+
+.resolution-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.82rem;
+  font-family: monospace;
+  word-break: break-all;
+}
+.resolution-panel .label { color: var(--muted); }
 
 #toast {
   position: fixed;
