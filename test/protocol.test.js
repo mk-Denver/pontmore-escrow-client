@@ -22,7 +22,7 @@ const descriptor = {
     endpoint: 'https://escrow.example/v1',
     auth: ['nostr_http_auth'],
     operations: ['create', 'funding_instructions', 'fund_status', 'release', 'refund', 'cancel'],
-    funding_model: ['single_funder', 'two_party', 'm_of_n'],
+    funding_model: ['single_funder'],
     release_decisions: ['mutual_consent'],
     schema_url: 'https://escrow.example/schema/v1.json',
   },
@@ -31,7 +31,13 @@ const descriptor = {
 test('normalizes a standalone descriptor', () => {
   const normalized = normalizeDescriptor(descriptor);
   assert.equal(normalized.standalone, true);
-  assert.deepEqual(normalized.service.fundingModels, ['single_funder', 'two_party', 'm_of_n']);
+  assert.equal(normalized.service.fundingModel, 'single_funder');
+});
+
+test('rejects a service without single_funder', () => {
+  const unsupported = structuredClone(descriptor);
+  unsupported.service.funding_model = ['unsupported_model'];
+  assert.throws(() => normalizeDescriptor(unsupported), /does not support single_funder/);
 });
 
 test('keeps a descriptor without service discovery-only', () => {

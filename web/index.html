@@ -10,7 +10,7 @@
 <div id="app">
   <header>
     <h1>⚡ Pontmore Escrow Client</h1>
-    <p class="subtitle">Discover escrows on Nostr · Test funding models · Real Lightning payments</p>
+    <p class="subtitle">Discover standalone escrows on Nostr · Test single-funder Lightning payments</p>
   </header>
 
   <!-- Step 1: Discover -->
@@ -35,32 +35,19 @@
     <h2><span class="step-num">2</span> Configure Escrow</h2>
     <div class="step-body">
       <div id="selected-service" class="info-box"></div>
-      <div class="form-row">
-        <label for="model-select">Funding model</label>
-        <select id="model-select"></select>
-        <p id="model-help" class="field-help"></p>
-      </div>
-      <div class="form-row" id="threshold-row" hidden>
-        <label for="threshold-input">Threshold (M) of Participant count (N)</label>
-        <div class="inline-inputs">
-          <input type="number" id="threshold-input" value="2" min="1">
-          <span>of</span>
-          <input type="number" id="participants-input" value="3" min="2">
-        </div>
-      </div>
+      <p class="scope-note">Funding model: <strong>single_funder</strong>. The creator pays one invoice; the counterparty participates in settlement.</p>
       <div class="form-row">
         <label for="amount-input">Amount in sats</label>
         <input type="number" id="amount-input" value="1000" min="1">
       </div>
       <div class="form-row">
         <label for="refund-addr-input">Creator refund Lightning address</label>
-        <input type="text" id="refund-addr-input" placeholder="you@blink.sv">
+        <input type="text" id="refund-addr-input" placeholder="creator@example.com">
       </div>
-      <div id="participant-refunds"></div>
       <div class="form-row">
         <label for="payout-addr-input">Release payout Lightning address</label>
-        <input type="text" id="payout-addr-input" placeholder="recipient@blink.sv">
-        <p class="field-help">Used only for release. Refunds always use each participant's distinct refund address.</p>
+        <input type="text" id="payout-addr-input" placeholder="recipient@example.com">
+        <p class="field-help">Used only for release to the counterparty. Refunds return to the creator's refund address.</p>
       </div>
       <button id="btn-create" class="btn btn-primary">Create Escrow & Start</button>
     </div>

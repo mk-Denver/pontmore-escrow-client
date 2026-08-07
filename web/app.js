@@ -71,8 +71,6 @@ function defaultState() {
     creator: null,
     participants: [],
     escrowId: '',
-    participantCount: null,
-    fundingThreshold: null,
     fundingDeadline: null,
     payoutAddress: '',
     lifecycleState: '',
@@ -192,7 +190,7 @@ function renderServiceCard(service, results) {
   const normalized = service.normalized;
   text(card, normalized.standalone ? normalized.service.endpoint : `${normalized.content.escrow_type} (discovery only)`, 'endpoint');
   const details = normalized.standalone
-    ? `operator: ${service.pubkey.slice(0, 20)}... | networks: ${normalized.content.networks.join(', ')} | models: ${normalized.service.fundingModels.join(', ')}`
+    ? `operator: ${service.pubkey.slice(0, 20)}... | networks: ${normalized.content.networks.join(', ')} | model: ${normalized.service.fundingModel}`
     : `operator: ${service.pubkey.slice(0, 20)}... | ${normalized.reason}`;
   text(card, details, 'meta');
   card.disabled = !normalized.standalone;
@@ -234,7 +232,6 @@ async function selectDescriptor(normalized) {
   state.contract = operationMapFromOpenApi(schema, normalized.service.operations);
   state.endpoint = normalized.service.endpoint;
   renderSelectedService();
-  renderModelOptions();
   showStep('step-config');
 }
 
@@ -244,57 +241,9 @@ function renderSelectedService() {
   text(box, `Service: ${state.endpoint}`);
   text(box, `Interface: ${state.descriptor.service.interface}`);
   text(box, `Networks: ${state.descriptor.content.networks.join(', ')}`);
+  text(box, `Funding model: ${state.descriptor.service.fundingModel}`);
   text(box, `Schema: ${state.descriptor.service.schemaUrl}`);
 }
-
-function renderModelOptions() {
-  const select = $('model-select');
-  select.replaceChildren();
-  state.descriptor.service.fundingModels.forEach((model) => {
-    const option = document.createElement('option');
-    option.value = model;
-    option.textContent = model;
-    select.appendChild(option);
-  });
-  renderModelFields();
-}
-
-function renderModelFields() {
-  const model = $('model-select').value;
-  $('threshold-row').hidden = model !== 'm_of_n';
-  $('model-help').textContent = model === 'single_funder'
-    ? 'The creator funds the escrow; one counterparty participates in settlement.'
-    : model === 'two_party'
-      ? 'The creator and one counterparty each fund one contribution.'
-      : 'M of N declared participants must fund one contribution each.';
-  renderParticipantRefundInputs();
-}
-
-function renderParticipantRefundInputs() {
-  const area = $('participant-refunds');
-  const previous = Array.from(area.querySelectorAll('input'), (input) => input.value);
-  const model = $('model-select').value;
-  const count = model === 'm_of_n' ? Math.max(parseInt($('participants-input').value, 10) || 2, 2) : 2;
-  area.replaceChildren();
-  for (let index = 1; index < count; index++) {
-    const row = document.createElement('div');
-    row.className = 'form-row';
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.id = `participant-refund-${index}`;
-    input.className = 'participant-refund-input';
-    input.value = previous[index - 1] || '';
-    input.placeholder = `participant${index + 1}@blink.sv`;
-    const label = document.createElement('label');
-    label.htmlFor = input.id;
-    label.textContent = `Participant ${index + 1} refund Lightning address`;
-    row.append(label, input);
-    area.appendChild(row);
-  }
-}
-
-$('model-select').addEventListener('change', renderModelFields);
-$('participants-input').addEventListener('input', renderParticipantRefundInputs);
 
 $('btn-create').addEventListener('click', async () => {
   const button = $('btn-create');
@@ -302,20 +251,11 @@ $('btn-create').addEventListener('click', async () => {
   button.textContent = 'Creating...';
   try {
     state.pollGeneration++;
-    state.model = $('model-select').value;
+    state.model = 'single_funder';
     state.amountSats = getNumberInput('amount-input', 'Amount');
-    state.participantCount = state.model === 'm_of_n' ? getNumberInput('participants-input', 'Participant count') : 2;
-    state.fundingThreshold = state.model === 'm_of_n' ? getNumberInput('threshold-input', 'Funding threshold') : state.model === 'two_party' ? 2 : 1;
-    if (state.model === 'm_of_n' && (state.fundingThreshold > state.participantCount || state.participantCount < 2)) {
-      throw new Error('m_of_n requires 1 <= M <= N and N >= 2');
-    }
     const creatorRefund = $('refund-addr-input').value.trim();
-    const refundAddresses = [creatorRefund, ...Array.from(document.querySelectorAll('.participant-refund-input'), (input) => input.value.trim())];
     state.payoutAddress = $('payout-addr-input').value.trim();
-    if (!state.payoutAddress || refundAddresses.length !== state.participantCount || refundAddresses.some((address) => !address)) {
-      throw new Error('A payout address and one refund address per participant are required');
-    }
-    if (new Set(refundAddresses).size !== refundAddresses.length) throw new Error('Participant refund addresses must be distinct');
+    if (!creatorRefund || !state.payoutAddress) throw new Error('Creator refund and release payout addresses are required');
     state.creator = genKeypair();
     state.participants = [state.creator];
     const createBody = {
@@ -325,26 +265,19 @@ $('btn-create').addEventListener('click', async () => {
       funding_model: state.model,
       idempotency_key: `client-${crypto.randomUUID()}`,
     };
-    if (state.model === 'm_of_n') {
-      createBody.funding_threshold = state.fundingThreshold;
-      createBody.participant_count = state.participantCount;
-    }
     const created = await apiRequest('create', createBody, state.creator);
     if (!created?.escrow_id || !Array.isArray(created.enrollments)) throw new Error('Create response is missing escrow_id or enrollments');
-    if (created.enrollments.length !== state.participantCount - 1) throw new Error('Service returned an unexpected enrollment count');
+    if (created.enrollments.length !== 1) throw new Error('Service must return one counterparty enrollment');
     state.escrowId = created.escrow_id;
     state.fundingDeadline = created.funding_deadline || null;
-    for (let index = 0; index < created.enrollments.length; index++) {
-      const enrollment = created.enrollments[index];
-      if (!enrollment?.enrollment_token) throw new Error(`Enrollment ${index + 1} has no token`);
-      const participant = genKeypair();
-      await apiRequest('create', {
-        enrollment_token: enrollment.enrollment_token,
-        refund_ln_address: refundAddresses[index + 1],
-        payout_ln_address: state.payoutAddress,
-      }, participant);
-      state.participants.push(participant);
-    }
+    const enrollment = created.enrollments[0];
+    if (!enrollment?.enrollment_token) throw new Error('Counterparty enrollment has no token');
+    const counterparty = genKeypair();
+    await apiRequest('create', {
+      enrollment_token: enrollment.enrollment_token,
+      payout_ln_address: state.payoutAddress,
+    }, counterparty);
+    state.participants.push(counterparty);
     renderEscrowInfo();
     await showFundingInstructions();
     showStep('step-fund');
@@ -361,8 +294,8 @@ function renderEscrowInfo() {
   const box = $('escrow-info');
   box.replaceChildren();
   text(box, `Escrow ID: ${state.escrowId}`);
-  text(box, `Model: ${state.model}${state.model === 'm_of_n' ? ` (${state.fundingThreshold} of ${state.participantCount})` : ''}`);
-  text(box, `Contribution: ${state.amountSats} sats per funder`);
+  text(box, `Model: ${state.model}`);
+  text(box, `Amount: ${state.amountSats} sats`);
   text(box, `Participants: ${state.participants.length}`);
   if (state.fundingDeadline) text(box, `Funding deadline: ${state.fundingDeadline}`);
 }
@@ -370,15 +303,13 @@ function renderEscrowInfo() {
 async function showFundingInstructions() {
   const area = $('invoices-area');
   area.replaceChildren();
-  const funders = state.model === 'single_funder' ? [state.creator] : state.participants;
-  for (let index = 0; index < funders.length; index++) {
-    const instruction = await apiRequest('funding_instructions', { escrow_id: state.escrowId }, funders[index]);
-    if (instruction.escrow_id !== state.escrowId || typeof instruction.payment_request !== 'string' || !Number.isInteger(instruction.amount_sats)) {
-      throw new Error(`Invalid funding instructions for participant ${index + 1}`);
-    }
+  const instruction = await apiRequest('funding_instructions', { escrow_id: state.escrowId }, state.creator);
+  if (instruction.escrow_id !== state.escrowId || typeof instruction.payment_request !== 'string' || !Number.isInteger(instruction.amount_sats)) {
+    throw new Error('Invalid creator funding instructions');
+  }
     const card = document.createElement('div');
     card.className = 'invoice-card';
-    text(card, `Funder ${index + 1} | pay ${instruction.amount_sats} sats`, 'inv-label');
+    text(card, `Creator | pay ${instruction.amount_sats} sats`, 'inv-label');
     const canvas = document.createElement('canvas');
     card.appendChild(canvas);
     text(card, instruction.payment_request, 'inv-bolt11');
@@ -397,7 +328,6 @@ async function showFundingInstructions() {
     card.appendChild(actions);
     area.appendChild(card);
     await QRCode.toCanvas(canvas, instruction.payment_request, { width: 240, margin: 1, color: { dark: '#000', light: '#fff' } });
-  }
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -408,9 +338,7 @@ async function pollFundingStatus(generation) {
   let consecutiveErrors = 0;
   for (let attempt = 0; attempt < 100 && generation === state.pollGeneration; attempt++) {
     try {
-      let aggregate;
-      const funders = state.model === 'single_funder' ? [state.creator] : state.participants;
-      for (const funder of funders) aggregate = await apiRequest('fund_status', { escrow_id: state.escrowId }, funder);
+      const aggregate = await apiRequest('fund_status', { escrow_id: state.escrowId }, state.creator);
       if (!aggregate || aggregate.escrow_id !== state.escrowId) throw new Error('Status response does not match this escrow');
       consecutiveErrors = 0;
       state.lifecycleState = String(aggregate.state || '').toLowerCase();
@@ -441,8 +369,7 @@ function renderLifecycleControls() {
   $('btn-refund').hidden = !operationAllowed('refund');
   $('btn-cancel').hidden = !operationAllowed('cancel');
   $('btn-dispute').hidden = !state.descriptor.service.operations.includes('disputes') && !state.contract.operationMap.disputes;
-  const recipient = state.model === 'm_of_n' ? state.participants[1]?.pub : 'counterparty';
-  $('release-help').textContent = `State: ${state.lifecycleState}. Release payout recipient: ${recipient || 'unavailable'}.`;
+  $('release-help').textContent = `State: ${state.lifecycleState}. Release payout recipient: counterparty.`;
   populateDisputeParticipants();
 }
 
@@ -473,7 +400,7 @@ function mutualConsent(action, recipient) {
 async function settle(operation) {
   setMutationControls(true);
   try {
-    const recipient = operation === 'refund' ? 'creator' : state.model === 'm_of_n' ? state.participants[1].pub : 'counterparty';
+    const recipient = operation === 'refund' ? 'creator' : 'counterparty';
     const result = await apiRequest(operation, mutualConsent(operation, recipient));
     if (result.escrow_id !== state.escrowId || !state.contract.terminalStates.includes(String(result.state).toLowerCase())) {
       throw new Error(`${operation} response did not contain a matching terminal state`);

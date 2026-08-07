@@ -7,7 +7,7 @@ export const REQUIRED_OPERATIONS = [
   'cancel',
 ];
 
-export const SUPPORTED_MODELS = ['single_funder', 'two_party', 'm_of_n'];
+export const SUPPORTED_MODEL = 'single_funder';
 
 const REQUIRED_DESCRIPTOR_FIELDS = [
   'version',
@@ -78,8 +78,7 @@ export function normalizeDescriptor(content) {
   if (operations.includes('split') !== releaseDecisions.includes('split_decision')) {
     throw new Error('split and split_decision must be advertised together');
   }
-  const supportedModels = models.filter((model) => SUPPORTED_MODELS.includes(model));
-  if (supportedModels.length === 0) throw new Error('Service has no supported funding model');
+  if (!models.includes(SUPPORTED_MODEL)) throw new Error('Service does not support single_funder');
   if (!releaseDecisions.includes('mutual_consent')) throw new Error('Client requires mutual_consent settlement');
 
   return {
@@ -92,7 +91,7 @@ export function normalizeDescriptor(content) {
       transports,
       auth,
       operations,
-      fundingModels: supportedModels,
+      fundingModel: SUPPORTED_MODEL,
       releaseDecisions,
     },
   };
