@@ -11,7 +11,6 @@
   <header>
     <h1>⚡ Pontmore Escrow Client</h1>
     <p class="subtitle">Discover escrows on Nostr · Test funding models · Real Lightning payments</p>
-    <p class="scope-note">This client tests the <strong>single_funder</strong> funding model only.</p>
   </header>
 
   <!-- Step 1: Discover -->
@@ -19,11 +18,11 @@
     <h2><span class="step-num">1</span> Discover Escrow Services</h2>
     <div class="step-body">
       <div class="form-row">
-        <label>Nostr relays (comma-separated)</label>
+        <label for="relays-input">Nostr relays (comma-separated)</label>
         <input type="text" id="relays-input" value="wss://nos.lol,wss://relay.damus.io">
       </div>
       <div class="form-row">
-        <label>Or enter service endpoint directly (optional)</label>
+        <label for="endpoint-input">Or enter service endpoint directly (optional)</label>
         <input type="text" id="endpoint-input" placeholder="https://standalone-escrow.onrender.com/pontmore/v1">
       </div>
       <button id="btn-discover" class="btn btn-primary">Discover Escrows</button>
@@ -35,20 +34,33 @@
   <section id="step-config" class="step">
     <h2><span class="step-num">2</span> Configure Escrow</h2>
     <div class="step-body">
-      <p class="scope-note">Funding model is fixed to <strong>single_funder</strong> — the creator pays the invoice; the counterparty participates in settlement only.</p>
       <div id="selected-service" class="info-box"></div>
       <div class="form-row">
-        <label>Amount in sats</label>
+        <label for="model-select">Funding model</label>
+        <select id="model-select"></select>
+        <p id="model-help" class="field-help"></p>
+      </div>
+      <div class="form-row" id="threshold-row" hidden>
+        <label for="threshold-input">Threshold (M) of Participant count (N)</label>
+        <div class="inline-inputs">
+          <input type="number" id="threshold-input" value="2" min="1">
+          <span>of</span>
+          <input type="number" id="participants-input" value="3" min="2">
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="amount-input">Amount in sats</label>
         <input type="number" id="amount-input" value="1000" min="1">
       </div>
       <div class="form-row">
-        <label>Creator refund Lightning address</label>
+        <label for="refund-addr-input">Creator refund Lightning address</label>
         <input type="text" id="refund-addr-input" placeholder="you@blink.sv">
       </div>
+      <div id="participant-refunds"></div>
       <div class="form-row">
-        <label>Counterparty Lightning address (refund &amp; payout)</label>
-        <input type="text" id="counterparty-addr-input" placeholder="counterparty@blink.sv">
-        <p class="field-help">A counterparty is generated and joins via enrollment token, but only the creator pays an invoice. On release, funds pay out to this address.</p>
+        <label for="payout-addr-input">Release payout Lightning address</label>
+        <input type="text" id="payout-addr-input" placeholder="recipient@blink.sv">
+        <p class="field-help">Used only for release. Refunds always use each participant's distinct refund address.</p>
       </div>
       <button id="btn-create" class="btn btn-primary">Create Escrow & Start</button>
     </div>
@@ -61,9 +73,6 @@
       <div id="escrow-info" class="info-box"></div>
       <div id="invoices-area"></div>
       <div id="funding-status" class="status-area"></div>
-      <div class="form-row" style="margin-top:16px">
-        <button id="btn-cancel" class="btn btn-warn">Cancel Escrow</button>
-      </div>
     </div>
   </section>
 
@@ -71,9 +80,10 @@
   <section id="step-release" class="step">
     <h2><span class="step-num">4</span> Release Funds</h2>
     <div class="step-body">
-      <p>The escrow is <strong class="state-funded">funded</strong>. Release the funds to the counterparty?</p>
+      <p id="release-help">The escrow is <strong class="state-funded">funded</strong>.</p>
       <button id="btn-release" class="btn btn-primary">Release via mutual_consent</button>
       <button id="btn-refund" class="btn btn-warn">Refund to creator</button>
+      <button id="btn-cancel" class="btn btn-warn">Cancel Escrow</button>
       <div id="release-result" class="status-area"></div>
 
       <hr class="divider">
@@ -111,7 +121,7 @@
     </div>
   </section>
 
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 </div>
 <script type="module" src="app.js"></script>
 </body>

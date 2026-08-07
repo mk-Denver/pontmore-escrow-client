@@ -110,6 +110,9 @@ header h1 { font-size: 1.6rem; }
 .status-area { margin-top: 16px; }
 
 .service-card {
+  display: block;
+  width: 100%;
+  text-align: left;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -119,6 +122,7 @@ header h1 { font-size: 1.6rem; }
   transition: border-color 0.15s;
 }
 .service-card:hover { border-color: var(--accent); }
+.service-card:disabled { cursor: not-allowed; opacity: 0.65; }
 .service-card.selected { border-color: var(--green); background: #0f1f15; }
 .service-card .endpoint { font-size: 0.9rem; font-weight: 600; }
 .service-card .meta { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
@@ -135,6 +139,8 @@ header h1 { font-size: 1.6rem; }
 .invoice-card canvas { border-radius: 8px; }
 .invoice-card .inv-amount { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
 .invoice-card .inv-bolt11 { font-size: 0.72rem; color: var(--muted); margin-top: 6px; word-break: break-all; max-height: 40px; overflow: hidden; }
+.invoice-actions { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+.invoice-actions .btn { padding: 6px 10px; font-size: 0.75rem; text-decoration: none; }
 
 .state-funded { color: var(--green); }
 .state-settled { color: #60a5fa; }
@@ -186,3 +192,4 @@ header h1 { font-size: 1.6rem; }
 
 .paid-badge { color: var(--green); font-weight: 600; }
 .pending-badge { color: var(--amber); }
+.empty-result { color: var(--muted); padding: 12px 0; }

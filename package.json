@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "description": "Pontmore escrow test client — web UI to discover escrows on Nostr and test funding models with real Lightning payments via QR invoices",
   "scripts": {
-    "web": "node web-server.js",
-    "start": "node web-server.js"
-  }
+    "web": "node web-server.cjs",
+    "start": "node web-server.cjs",
+    "test": "node --test",
+    "check": "node --check web/app.js && node --check web/protocol.js"
+  },
+  "type": "module"
 }
