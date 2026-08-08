@@ -101,7 +101,7 @@ async function fetchSchema(schemaUrl) {
 async function apiRequest(operation, body, participant = state.creator) {
   const route = state.contract?.operationMap?.[operation];
   if (!route) throw new Error(`Selected service does not define ${operation}`);
-  const url = new URL(route.path, `${state.endpoint}/`).href;
+  const url = `${state.endpoint}${route.path}`;
   const bodyStr = body === undefined ? undefined : JSON.stringify(body);
   const headers = { Authorization: nip98Header(participant.priv, route.method, url, bodyStr) };
   if (bodyStr) headers['Content-Type'] = 'application/json';
