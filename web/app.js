@@ -390,7 +390,7 @@ function mutualConsent(action, recipient) {
   const nonce = `decision-${crypto.randomUUID()}`;
   const timestamp = Math.floor(Date.now() / 1000);
   const message = canonicalMessage(state.escrowId, action, recipient, nonce, timestamp);
-  const digest = sha256(new TextEncoder().encode(message));
+  const msgBytes = new TextEncoder().encode(message);
   return {
     escrow_id: state.escrowId,
     decision: {
@@ -400,7 +400,7 @@ function mutualConsent(action, recipient) {
       timestamp,
       signatures: state.participants.map((participant) => ({
         pubkey: participant.pub,
-        signature: hx(schnorr.sign(digest, bx(participant.priv))),
+        signature: hx(schnorr.sign(msgBytes, bx(participant.priv))),
       })),
     },
   };
