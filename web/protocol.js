@@ -9,12 +9,19 @@ export const REQUIRED_OPERATIONS = [
 
 export const SUPPORTED_MODEL = 'single_funder';
 
+const SUPPORTED_SCHEMA_TYPES = ['openapi'];
+
+const CANONICAL_ESCROW_TYPES = new Set([
+  'lightning_hold_invoice',
+  'custodial_escrow',
+  'cashu_escrow',
+]);
+
 const REQUIRED_DESCRIPTOR_FIELDS = [
   'version',
   'escrow_type',
   'networks',
   'funding_rules',
-  'release_rules',
   'dispute_rules',
   'reference_format',
   'updated_at',
@@ -45,6 +52,33 @@ export function safePublicHttpsUrl(value, field = 'URL') {
   return url;
 }
 
+function validateFundingRules(rules) {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) throw new Error('funding_rules must be an object');
+  const { funding_threshold, participant_count } = rules;
+  if (!Number.isInteger(funding_threshold) || funding_threshold < 1) throw new Error('funding_rules.funding_threshold must be an integer >= 1');
+  if (!Number.isInteger(participant_count) || participant_count < funding_threshold) throw new Error('funding_rules.participant_count must be an integer >= funding_threshold');
+}
+
+function validateEscrowTypeNetworks(escrowType, networks) {
+  if (!CANONICAL_ESCROW_TYPES.has(escrowType)) return;
+  if (escrowType === 'lightning_hold_invoice' && !networks.includes('lightning')) {
+    throw new Error('lightning_hold_invoice descriptor must include lightning in networks');
+  }
+  if (escrowType === 'cashu_escrow' && !networks.includes('cashu')) {
+    throw new Error('cashu_escrow descriptor must include cashu in networks');
+  }
+}
+
+function validateServiceSchema(service) {
+  if (!service || typeof service !== 'object' || Array.isArray(service)) throw new Error('service must be an object');
+  const schema = service.schema;
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) throw new Error('service.schema must be an object');
+  if (!SUPPORTED_SCHEMA_TYPES.includes(schema.type)) throw new Error(`Unsupported service.schema.type: ${schema.type || 'missing'}`);
+  if (typeof schema.url !== 'string' || !schema.url) throw new Error('service.schema.url must be a string');
+  const schemaUrl = safePublicHttpsUrl(schema.url, 'service.schema.url').href;
+  return { type: schema.type, url: schemaUrl };
+}
+
 export function normalizeDescriptor(content) {
   if (!content || typeof content !== 'object' || Array.isArray(content)) throw new Error('Descriptor content must be an object');
   for (const field of REQUIRED_DESCRIPTOR_FIELDS) {
@@ -52,78 +86,89 @@ export function normalizeDescriptor(content) {
   }
   if (content.version !== 1) throw new Error(`Unsupported descriptor version: ${content.version}`);
   if (typeof content.escrow_type !== 'string' || !content.escrow_type) throw new Error('escrow_type must be a string');
-  if (typeof content.funding_rules !== 'object' || typeof content.release_rules !== 'object' || typeof content.dispute_rules !== 'object') {
-    throw new Error('Descriptor rules must be objects');
-  }
+  if (typeof content.dispute_rules !== 'object' || Array.isArray(content.dispute_rules)) throw new Error('dispute_rules must be an object');
   if (typeof content.reference_format !== 'string' || !content.reference_format) throw new Error('reference_format must be a string');
   if (!Number.isInteger(content.updated_at) || content.updated_at < 1) throw new Error('updated_at must be a Unix timestamp');
 
   const networks = stringArray(content.networks, 'networks');
   if (networks.some((network) => network !== network.toLowerCase())) throw new Error('networks must use lowercase identifiers');
-  if (!content.service) return { content, standalone: false, reason: 'Descriptor has no service block' };
+  validateFundingRules(content.funding_rules);
+  validateEscrowTypeNetworks(content.escrow_type, networks);
 
-  const service = content.service;
-  if (!service || typeof service !== 'object') throw new Error('service must be an object');
-  const transports = stringArray(service.transport, 'service.transport');
-  const auth = stringArray(service.auth, 'service.auth');
-  const operations = stringArray(service.operations, 'service.operations');
-  const models = stringArray(service.funding_model, 'service.funding_model');
-  const releaseDecisions = stringArray(service.release_decisions, 'service.release_decisions');
-  if (transports[0] !== 'https' || !transports.includes('https')) throw new Error('Client requires HTTPS as the canonical transport');
-  if (service.interface !== 'pontmore_escrow_http_v1') throw new Error(`Unsupported service interface: ${service.interface || 'missing'}`);
-  if (!auth.includes('nostr_http_auth')) throw new Error('Client requires nostr_http_auth');
-  for (const operation of REQUIRED_OPERATIONS) {
-    if (!operations.includes(operation)) throw new Error(`Service is missing ${operation}`);
-  }
-  if (operations.includes('split') !== releaseDecisions.includes('split_decision')) {
-    throw new Error('split and split_decision must be advertised together');
-  }
-  if (!models.includes(SUPPORTED_MODEL)) throw new Error('Service does not support single_funder');
-  if (!releaseDecisions.includes('mutual_consent')) throw new Error('Client requires mutual_consent settlement');
+  if (!content.service) return { content, standalone: false, reason: 'Descriptor has no service schema block' };
 
+  const schema = validateServiceSchema(content.service);
   return {
     content,
     standalone: true,
-    service: {
-      ...service,
-      endpoint: safePublicHttpsUrl(service.endpoint, 'service.endpoint').href.replace(/\/$/, ''),
-      schemaUrl: safePublicHttpsUrl(service.schema_url, 'service.schema_url').href,
-      transports,
-      auth,
-      operations,
-      fundingModel: SUPPORTED_MODEL,
-      releaseDecisions,
-    },
+    schemaType: schema.type,
+    schemaUrl: schema.url,
   };
 }
 
-export function operationMapFromOpenApi(schema, advertisedOperations) {
+export function operationMapFromOpenApi(schema, schemaUrl) {
   if (!schema || typeof schema !== 'object' || !String(schema.openapi || '').startsWith('3.')) {
-    throw new Error('schema_url did not return an OpenAPI 3 schema');
+    throw new Error('service.schema.url did not return an OpenAPI 3 schema');
   }
+
+  const servers = schema.servers;
+  if (!Array.isArray(servers) || servers.length === 0 || typeof servers[0].url !== 'string' || !servers[0].url) {
+    throw new Error('Schema must define at least one server URL');
+  }
+  if (servers[0].url.includes('{')) {
+    throw new Error('Templated server URLs are not supported');
+  }
+  const serverUrl = safePublicHttpsUrl(servers[0].url, 'schema server URL');
+  if (schemaUrl && serverUrl.hostname !== new URL(schemaUrl).hostname) {
+    throw new Error('Schema server URL must match the schema URL origin');
+  }
+  const endpoint = serverUrl.href.replace(/\/$/, '');
+
+  const securitySchemes = schema.components?.securitySchemes || {};
+  const authSchemes = Object.keys(securitySchemes);
+  if (!authSchemes.includes('nostr_http_auth')) throw new Error('Client requires nostr_http_auth');
+
   const operationMap = {};
+  const operations = [];
   for (const [path, pathItem] of Object.entries(schema.paths || {})) {
     for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
       const operation = pathItem?.[method];
       if (!operation) continue;
       const name = operation.operationId || operation.summary;
-      if (advertisedOperations.includes(name) && !operationMap[name]) operationMap[name] = { method: method.toUpperCase(), path };
+      if (name && !operationMap[name]) {
+        operationMap[name] = { method: method.toUpperCase(), path };
+        operations.push(name);
+      }
     }
   }
   for (const operation of REQUIRED_OPERATIONS) {
-    if (!operationMap[operation]) throw new Error(`Schema does not define advertised operation ${operation}`);
+    if (!operationMap[operation]) throw new Error(`Schema does not define required operation ${operation}`);
   }
+
   const stateMachine = schema['x-pontmore-state-machine'];
   if (!stateMachine?.operations_by_state || !Array.isArray(stateMachine.terminal_states)) {
     throw new Error('Schema does not define the escrow state machine');
   }
+
   const modelRules = schema['x-pontmore-funding-model'];
   if (!modelRules || typeof modelRules !== 'object') throw new Error('Schema does not define funding model rules');
+  const fundingModels = Object.keys(modelRules);
+  if (!fundingModels.includes(SUPPORTED_MODEL)) throw new Error(`Schema does not support ${SUPPORTED_MODEL}`);
+
+  const releaseDecisionSpec = schema['x-pontmore-release-decisions'];
+  const releaseDecisions = releaseDecisionSpec?.formats ? Object.keys(releaseDecisionSpec.formats) : [];
+  if (!releaseDecisions.includes('mutual_consent')) throw new Error('Client requires mutual_consent settlement');
+
   return {
+    endpoint,
+    operations,
     operationMap,
     operationsByState: stateMachine.operations_by_state,
     terminalStates: stateMachine.terminal_states,
     modelRules,
+    fundingModels,
+    releaseDecisions,
+    auth: authSchemes,
     createProperties: schema.components?.schemas?.CreateRequest?.properties || {},
   };
 }

@@ -11,38 +11,119 @@ const descriptor = {
   version: 1,
   escrow_type: 'custodial_escrow',
   networks: ['lightning'],
-  funding_rules: {},
-  release_rules: {},
-  dispute_rules: {},
-  reference_format: 'bolt11',
+  funding_rules: { funding_threshold: 1, participant_count: 1 },
+  dispute_rules: { policy: 'operator_resolved', timeout_fallback: 'operator_decision' },
+  reference_format: 'bolt11_or_custodial_escrow_reference',
   updated_at: 1,
   service: {
-    transport: ['https'],
-    interface: 'pontmore_escrow_http_v1',
-    endpoint: 'https://escrow.example/v1',
-    auth: ['nostr_http_auth'],
-    operations: ['create', 'funding_instructions', 'fund_status', 'release', 'refund', 'cancel'],
-    funding_model: ['single_funder'],
-    release_decisions: ['mutual_consent'],
-    schema_url: 'https://escrow.example/schema/v1.json',
+    schema: {
+      type: 'openapi',
+      url: 'https://escrow.example/schema/v1.json',
+    },
   },
+};
+
+const openapiSchema = {
+  openapi: '3.1.0',
+  servers: [{ url: 'https://escrow.example/v1' }],
+  components: {
+    securitySchemes: { nostr_http_auth: { type: 'http', scheme: 'bearer', bearerFormat: 'Nostr' } },
+  },
+  paths: Object.fromEntries(
+    ['create', 'funding_instructions', 'fund_status', 'release', 'refund', 'cancel'].map((name) => [
+      `/${name}`,
+      { post: { operationId: name } },
+    ]),
+  ),
+  'x-pontmore-state-machine': {
+    operations_by_state: { active: ['release'] },
+    terminal_states: ['released'],
+  },
+  'x-pontmore-funding-model': { single_funder: {} },
+  'x-pontmore-release-decisions': { formats: { mutual_consent: {} } },
 };
 
 test('normalizes a standalone descriptor', () => {
   const normalized = normalizeDescriptor(descriptor);
   assert.equal(normalized.standalone, true);
-  assert.equal(normalized.service.fundingModel, 'single_funder');
+  assert.equal(normalized.schemaType, 'openapi');
+  assert.equal(normalized.schemaUrl, 'https://escrow.example/schema/v1.json');
 });
 
-test('rejects a service without single_funder', () => {
-  const unsupported = structuredClone(descriptor);
-  unsupported.service.funding_model = ['unsupported_model'];
-  assert.throws(() => normalizeDescriptor(unsupported), /does not support single_funder/);
+test('derives endpoint, operations, and capabilities from OpenAPI', () => {
+  const contract = operationMapFromOpenApi(openapiSchema, descriptor.service.schema.url);
+  assert.equal(contract.endpoint, 'https://escrow.example/v1');
+  assert.deepEqual(contract.operationMap.release, { method: 'POST', path: '/release' });
+  assert.ok(contract.fundingModels.includes('single_funder'));
+  assert.ok(contract.releaseDecisions.includes('mutual_consent'));
+  assert.ok(contract.auth.includes('nostr_http_auth'));
 });
 
-test('keeps a descriptor without service discovery-only', () => {
+test('rejects schema server URL that does not match schema URL origin', () => {
+  const crossOrigin = structuredClone(openapiSchema);
+  crossOrigin.servers[0].url = 'https://attacker.example/v1';
+  assert.throws(() => operationMapFromOpenApi(crossOrigin, descriptor.service.schema.url), /origin/);
+});
+
+test('rejects templated server URLs', () => {
+  const templated = structuredClone(openapiSchema);
+  templated.servers[0].url = 'https://{host}/v1';
+  assert.throws(() => operationMapFromOpenApi(templated, descriptor.service.schema.url), /Templated/);
+});
+
+test('rejects a schema without nostr_http_auth', () => {
+  const noAuth = structuredClone(openapiSchema);
+  noAuth.components.securitySchemes = {};
+  assert.throws(() => operationMapFromOpenApi(noAuth), /nostr_http_auth/);
+});
+
+test('rejects a schema without single_funder', () => {
+  const noModel = structuredClone(openapiSchema);
+  noModel['x-pontmore-funding-model'] = { two_party: {} };
+  assert.throws(() => operationMapFromOpenApi(noModel), /single_funder/);
+});
+
+test('rejects a schema without mutual_consent', () => {
+  const noConsent = structuredClone(openapiSchema);
+  noConsent['x-pontmore-release-decisions'] = { formats: { operator_decision: {} } };
+  assert.throws(() => operationMapFromOpenApi(noConsent), /mutual_consent/);
+});
+
+test('rejects a schema missing a required operation', () => {
+  const missingOp = structuredClone(openapiSchema);
+  delete missingOp.paths['/release'];
+  assert.throws(() => operationMapFromOpenApi(missingOp), /release/);
+});
+
+test('keeps a descriptor without service schema discovery-only', () => {
   const { service, ...content } = descriptor;
   assert.equal(normalizeDescriptor(content).standalone, false);
+});
+
+test('rejects unsupported service.schema.type', () => {
+  const badType = structuredClone(descriptor);
+  badType.service.schema.type = 'smithy';
+  assert.throws(() => normalizeDescriptor(badType), /Unsupported service.schema.type/);
+});
+
+test('validates funding_rules cardinality', () => {
+  const badThreshold = structuredClone(descriptor);
+  badThreshold.funding_rules = { funding_threshold: 0, participant_count: 1 };
+  assert.throws(() => normalizeDescriptor(badThreshold), /funding_threshold/);
+  const badCount = structuredClone(descriptor);
+  badCount.funding_rules = { funding_threshold: 2, participant_count: 1 };
+  assert.throws(() => normalizeDescriptor(badCount), /participant_count/);
+});
+
+test('validates escrow_type network requirements', () => {
+  const cashuNoCashu = structuredClone(descriptor);
+  cashuNoCashu.escrow_type = 'cashu_escrow';
+  cashuNoCashu.networks = ['lightning'];
+  assert.throws(() => normalizeDescriptor(cashuNoCashu), /cashu/);
+  const lnNoLightning = structuredClone(descriptor);
+  lnNoLightning.escrow_type = 'lightning_hold_invoice';
+  lnNoLightning.networks = ['bitcoin'];
+  assert.throws(() => normalizeDescriptor(lnNoLightning), /lightning/);
 });
 
 test('rejects unsafe schema destinations', () => {
@@ -53,15 +134,4 @@ test('rejects unsafe schema destinations', () => {
 test('uses the addressable event coordinate', () => {
   assert.equal(descriptorCoordinate({ pubkey: 'abc', tags: [['d', 'default']] }), 'abc:default');
   assert.throws(() => descriptorCoordinate({ pubkey: 'abc', tags: [] }), /d tag/);
-});
-
-test('derives canonical operation paths from OpenAPI', () => {
-  const paths = Object.fromEntries(descriptor.service.operations.map((name) => [`/${name}`, { post: { summary: name } }]));
-  const result = operationMapFromOpenApi({
-    openapi: '3.1.0',
-    paths,
-    'x-pontmore-state-machine': { operations_by_state: { active: ['release'] }, terminal_states: ['released'] },
-    'x-pontmore-funding-model': { single_funder: {} },
-  }, descriptor.service.operations);
-  assert.deepEqual(result.operationMap.release, { method: 'POST', path: '/release' });
 });

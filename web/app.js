@@ -7,6 +7,7 @@ import {
   operationMapFromOpenApi,
   safePublicHttpsUrl,
   validateNetworkTags,
+  SUPPORTED_MODEL,
 } from './protocol.js';
 
 const hx = (bytes) => Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
@@ -82,7 +83,7 @@ function defaultState() {
 let state = defaultState();
 
 async function fetchSchema(schemaUrl) {
-  const url = safePublicHttpsUrl(schemaUrl, 'service.schema_url');
+  const url = safePublicHttpsUrl(schemaUrl, 'service.schema.url');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -188,9 +189,11 @@ function renderServiceCard(service, results) {
   card.type = 'button';
   card.className = 'service-card';
   const normalized = service.normalized;
-  text(card, normalized.standalone ? normalized.service.endpoint : `${normalized.content.escrow_type} (discovery only)`, 'endpoint');
+  text(card, normalized.standalone
+    ? `${normalized.schemaType} · ${normalized.schemaUrl}`
+    : `${normalized.content.escrow_type} (discovery only)`, 'endpoint');
   const details = normalized.standalone
-    ? `operator: ${service.pubkey.slice(0, 20)}... | networks: ${normalized.content.networks.join(', ')} | model: ${normalized.service.fundingModel}`
+    ? `operator: ${service.pubkey.slice(0, 20)}... | networks: ${normalized.content.networks.join(', ')} | escrow_type: ${normalized.content.escrow_type}`
     : `operator: ${service.pubkey.slice(0, 20)}... | ${normalized.reason}`;
   text(card, details, 'meta');
   card.disabled = !normalized.standalone;
@@ -227,10 +230,11 @@ $('btn-discover').addEventListener('click', async () => {
 
 async function selectDescriptor(normalized) {
   if (!normalized.standalone) throw new Error(normalized.reason);
-  const schema = await fetchSchema(normalized.service.schemaUrl);
+  const schema = await fetchSchema(normalized.schemaUrl);
+  const contract = operationMapFromOpenApi(schema, normalized.schemaUrl);
   state.descriptor = normalized;
-  state.contract = operationMapFromOpenApi(schema, normalized.service.operations);
-  state.endpoint = normalized.service.endpoint;
+  state.contract = contract;
+  state.endpoint = contract.endpoint;
   renderSelectedService();
   showStep('step-config');
 }
@@ -239,10 +243,13 @@ function renderSelectedService() {
   const box = $('selected-service');
   box.replaceChildren();
   text(box, `Service: ${state.endpoint}`);
-  text(box, `Interface: ${state.descriptor.service.interface}`);
+  text(box, `Escrow type: ${state.descriptor.content.escrow_type}`);
   text(box, `Networks: ${state.descriptor.content.networks.join(', ')}`);
-  text(box, `Funding model: ${state.descriptor.service.fundingModel}`);
-  text(box, `Schema: ${state.descriptor.service.schemaUrl}`);
+  const fr = state.descriptor.content.funding_rules;
+  text(box, `Funding rules: ${fr.funding_threshold} of ${fr.participant_count}`);
+  text(box, `Funding model: ${SUPPORTED_MODEL}`);
+  text(box, `Release decisions: ${state.contract.releaseDecisions.join(', ')}`);
+  text(box, `Schema: ${state.descriptor.schemaUrl}`);
 }
 
 $('btn-create').addEventListener('click', async () => {
@@ -361,14 +368,14 @@ async function pollFundingStatus(generation) {
 
 function operationAllowed(operation) {
   const allowed = state.contract.operationsByState[state.lifecycleState];
-  return Array.isArray(allowed) ? allowed.includes(operation) : state.descriptor.service.operations.includes(operation);
+  return Array.isArray(allowed) ? allowed.includes(operation) : state.contract.operations.includes(operation);
 }
 
 function renderLifecycleControls() {
   $('btn-release').hidden = !operationAllowed('release');
   $('btn-refund').hidden = !operationAllowed('refund');
   $('btn-cancel').hidden = !operationAllowed('cancel');
-  $('btn-dispute').hidden = !state.descriptor.service.operations.includes('disputes') && !state.contract.operationMap.disputes;
+  $('btn-dispute').hidden = !state.contract.operations.includes('disputes') && !state.contract.operationMap.disputes;
   $('release-help').textContent = `State: ${state.lifecycleState}. Release payout recipient: counterparty.`;
   populateDisputeParticipants();
 }
