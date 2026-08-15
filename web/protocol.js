@@ -86,14 +86,13 @@ export function normalizeDescriptor(content) {
   }
   if (content.version !== 1) throw new Error(`Unsupported descriptor version: ${content.version}`);
   if (typeof content.escrow_type !== 'string' || !content.escrow_type) throw new Error('escrow_type must be a string');
+  if (typeof content.funding_rules !== 'object' || Array.isArray(content.funding_rules)) throw new Error('funding_rules must be an object');
   if (typeof content.dispute_rules !== 'object' || Array.isArray(content.dispute_rules)) throw new Error('dispute_rules must be an object');
   if (typeof content.reference_format !== 'string' || !content.reference_format) throw new Error('reference_format must be a string');
   if (!Number.isInteger(content.updated_at) || content.updated_at < 1) throw new Error('updated_at must be a Unix timestamp');
 
   const networks = stringArray(content.networks, 'networks');
   if (networks.some((network) => network !== network.toLowerCase())) throw new Error('networks must use lowercase identifiers');
-  validateFundingRules(content.funding_rules);
-  validateEscrowTypeNetworks(content.escrow_type, networks);
 
   if (!content.service) return { content, standalone: false, reason: 'Descriptor has no service schema block' };
 
@@ -104,6 +103,12 @@ export function normalizeDescriptor(content) {
     schemaType: schema.type,
     schemaUrl: schema.url,
   };
+}
+
+export function validateDescriptorForSelection(normalized) {
+  const { content } = normalized;
+  validateFundingRules(content.funding_rules);
+  validateEscrowTypeNetworks(content.escrow_type, content.networks);
 }
 
 export function operationMapFromOpenApi(schema, schemaUrl) {

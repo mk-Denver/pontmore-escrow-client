@@ -7,6 +7,7 @@ import {
   operationMapFromOpenApi,
   safePublicHttpsUrl,
   validateNetworkTags,
+  validateDescriptorForSelection,
   SUPPORTED_MODEL,
 } from './protocol.js';
 
@@ -230,6 +231,7 @@ $('btn-discover').addEventListener('click', async () => {
 
 async function selectDescriptor(normalized) {
   if (!normalized.standalone) throw new Error(normalized.reason);
+  validateDescriptorForSelection(normalized);
   const schema = await fetchSchema(normalized.schemaUrl);
   const contract = operationMapFromOpenApi(schema, normalized.schemaUrl);
   state.descriptor = normalized;

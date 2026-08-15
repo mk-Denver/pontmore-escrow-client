@@ -5,6 +5,7 @@ import {
   normalizeDescriptor,
   operationMapFromOpenApi,
   safePublicHttpsUrl,
+  validateDescriptorForSelection,
 } from '../web/protocol.js';
 
 const descriptor = {
@@ -106,24 +107,32 @@ test('rejects unsupported service.schema.type', () => {
   assert.throws(() => normalizeDescriptor(badType), /Unsupported service.schema.type/);
 });
 
-test('validates funding_rules cardinality', () => {
+test('validates funding_rules cardinality at selection', () => {
   const badThreshold = structuredClone(descriptor);
   badThreshold.funding_rules = { funding_threshold: 0, participant_count: 1 };
-  assert.throws(() => normalizeDescriptor(badThreshold), /funding_threshold/);
+  assert.throws(() => validateDescriptorForSelection(normalizeDescriptor(badThreshold)), /funding_threshold/);
   const badCount = structuredClone(descriptor);
   badCount.funding_rules = { funding_threshold: 2, participant_count: 1 };
-  assert.throws(() => normalizeDescriptor(badCount), /participant_count/);
+  assert.throws(() => validateDescriptorForSelection(normalizeDescriptor(badCount)), /participant_count/);
 });
 
-test('validates escrow_type network requirements', () => {
+test('validates escrow_type network requirements at selection', () => {
   const cashuNoCashu = structuredClone(descriptor);
   cashuNoCashu.escrow_type = 'cashu_escrow';
   cashuNoCashu.networks = ['lightning'];
-  assert.throws(() => normalizeDescriptor(cashuNoCashu), /cashu/);
+  assert.throws(() => validateDescriptorForSelection(normalizeDescriptor(cashuNoCashu)), /cashu/);
   const lnNoLightning = structuredClone(descriptor);
   lnNoLightning.escrow_type = 'lightning_hold_invoice';
   lnNoLightning.networks = ['bitcoin'];
-  assert.throws(() => normalizeDescriptor(lnNoLightning), /lightning/);
+  assert.throws(() => validateDescriptorForSelection(normalizeDescriptor(lnNoLightning)), /lightning/);
+});
+
+test('discovers descriptors with incomplete funding_rules as discovery-only', () => {
+  const { service, ...content } = descriptor;
+  content.funding_rules = {};
+  const normalized = normalizeDescriptor(content);
+  assert.equal(normalized.standalone, false);
+  assert.throws(() => validateDescriptorForSelection(normalized), /funding_threshold/);
 });
 
 test('rejects unsafe schema destinations', () => {
