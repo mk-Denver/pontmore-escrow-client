@@ -284,7 +284,7 @@ $('btn-create').addEventListener('click', async () => {
     const counterparty = genKeypair();
     await apiRequest('create', {
       enrollment_token: enrollment.enrollment_token,
-      payout_ln_address: state.payoutAddress,
+      refund_ln_address: state.payoutAddress,
     }, counterparty);
     state.participants.push(counterparty);
     renderEscrowInfo();
