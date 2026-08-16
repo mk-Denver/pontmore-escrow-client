@@ -10,7 +10,7 @@
 <div id="app">
   <header>
     <h1>⚡ Pontmore Escrow Client</h1>
-    <p class="subtitle">Discover standalone escrows on Nostr · Test single-funder Lightning payments</p>
+    <p class="subtitle">Discover standalone escrows on Nostr · Test two-party Lightning payments</p>
   </header>
 
   <!-- Step 1: Discover -->
@@ -35,7 +35,11 @@
     <h2><span class="step-num">2</span> Configure Escrow</h2>
     <div class="step-body">
       <div id="selected-service" class="info-box"></div>
-      <p class="scope-note">Funding model: <strong>single_funder</strong>. The creator pays one invoice; the counterparty participates in settlement.</p>
+      <p class="scope-note">Two-party funding. Each participant gets an invoice. <strong>1_of_2</strong>: one of the two must fund. <strong>2_of_2</strong>: both must fund.</p>
+      <div class="form-row">
+        <label id="model-label" for="model-select">Funding model</label>
+        <select id="model-select"></select>
+      </div>
       <div class="form-row">
         <label for="amount-input">Amount in sats</label>
         <input type="number" id="amount-input" value="1000" min="1">

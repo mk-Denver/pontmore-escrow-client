@@ -40,7 +40,7 @@ const openapiSchema = {
     operations_by_state: { active: ['release'] },
     terminal_states: ['released'],
   },
-  'x-pontmore-funding-model': { single_funder: {} },
+  'x-pontmore-funding-model': { models: { '1_of_2': {}, '2_of_2': {} } },
   'x-pontmore-release-decisions': { formats: { mutual_consent: {} } },
 };
 
@@ -55,7 +55,8 @@ test('derives endpoint, operations, and capabilities from OpenAPI', () => {
   const contract = operationMapFromOpenApi(openapiSchema, descriptor.service.schema.url);
   assert.equal(contract.endpoint, 'https://escrow.example/v1');
   assert.deepEqual(contract.operationMap.release, { method: 'POST', path: '/release' });
-  assert.ok(contract.fundingModels.includes('single_funder'));
+  assert.ok(contract.fundingModels.includes('1_of_2'));
+  assert.ok(contract.fundingModels.includes('2_of_2'));
   assert.ok(contract.releaseDecisions.includes('mutual_consent'));
   assert.ok(contract.auth.includes('nostr_http_auth'));
 });
@@ -78,10 +79,10 @@ test('rejects a schema without nostr_http_auth', () => {
   assert.throws(() => operationMapFromOpenApi(noAuth), /nostr_http_auth/);
 });
 
-test('rejects a schema without single_funder', () => {
+test('rejects a schema without a supported funding model', () => {
   const noModel = structuredClone(openapiSchema);
-  noModel['x-pontmore-funding-model'] = { two_party: {} };
-  assert.throws(() => operationMapFromOpenApi(noModel), /single_funder/);
+  noModel['x-pontmore-funding-model'] = { models: { '3_of_3': {} } };
+  assert.throws(() => operationMapFromOpenApi(noModel), /funding model/);
 });
 
 test('rejects a schema without mutual_consent', () => {

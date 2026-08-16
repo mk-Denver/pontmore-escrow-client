@@ -7,7 +7,7 @@ export const REQUIRED_OPERATIONS = [
   'cancel',
 ];
 
-export const SUPPORTED_MODEL = 'single_funder';
+export const SUPPORTED_MODELS = ['1_of_2', '2_of_2'];
 
 const SUPPORTED_SCHEMA_TYPES = ['openapi'];
 
@@ -156,9 +156,15 @@ export function operationMapFromOpenApi(schema, schemaUrl) {
   }
 
   const modelRules = schema['x-pontmore-funding-model'];
-  if (!modelRules || typeof modelRules !== 'object') throw new Error('Schema does not define funding model rules');
-  const fundingModels = Object.keys(modelRules);
-  if (!fundingModels.includes(SUPPORTED_MODEL)) throw new Error(`Schema does not support ${SUPPORTED_MODEL}`);
+  if (!modelRules || typeof modelRules !== 'object' || Array.isArray(modelRules)) throw new Error('Schema does not define funding model rules');
+  // The schema exposes models either as a `models` map (current shape) or as a
+  // flat map of model names (legacy). Accept both for resilience.
+  const modelMap = modelRules.models && typeof modelRules.models === 'object' && !Array.isArray(modelRules.models)
+    ? modelRules.models
+    : modelRules;
+  const fundingModels = Object.keys(modelMap).filter((key) => key !== 'description');
+  const supportedModels = fundingModels.filter((model) => SUPPORTED_MODELS.includes(model));
+  if (supportedModels.length === 0) throw new Error(`Schema supports none of the required funding models (${SUPPORTED_MODELS.join(', ')})`);
 
   const releaseDecisionSpec = schema['x-pontmore-release-decisions'];
   const releaseDecisions = releaseDecisionSpec?.formats ? Object.keys(releaseDecisionSpec.formats) : [];
@@ -172,6 +178,7 @@ export function operationMapFromOpenApi(schema, schemaUrl) {
     terminalStates: stateMachine.terminal_states,
     modelRules,
     fundingModels,
+    supportedModels,
     releaseDecisions,
     auth: authSchemes,
     createProperties: schema.components?.schemas?.CreateRequest?.properties || {},

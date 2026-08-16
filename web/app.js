@@ -8,7 +8,7 @@ import {
   safePublicHttpsUrl,
   validateNetworkTags,
   validateDescriptorForSelection,
-  SUPPORTED_MODEL,
+  SUPPORTED_MODELS,
 } from './protocol.js';
 
 const hx = (bytes) => Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
@@ -249,9 +249,20 @@ function renderSelectedService() {
   text(box, `Networks: ${state.descriptor.content.networks.join(', ')}`);
   const fr = state.descriptor.content.funding_rules;
   text(box, `Funding rules: ${fr.funding_threshold} of ${fr.participant_count}`);
-  text(box, `Funding model: ${SUPPORTED_MODEL}`);
+  text(box, `Supported models: ${state.contract.supportedModels.join(', ')}`);
   text(box, `Release decisions: ${state.contract.releaseDecisions.join(', ')}`);
   text(box, `Schema: ${state.descriptor.schemaUrl}`);
+
+  const modelSelect = $('model-select');
+  modelSelect.replaceChildren();
+  state.contract.supportedModels.forEach((model) => {
+    const option = document.createElement('option');
+    option.value = model;
+    option.textContent = model;
+    modelSelect.appendChild(option);
+  });
+  state.model = modelSelect.value;
+  $('model-label').textContent = `Funding model: ${modelSelect.value}`;
 }
 
 $('btn-create').addEventListener('click', async () => {
@@ -260,7 +271,10 @@ $('btn-create').addEventListener('click', async () => {
   button.textContent = 'Creating...';
   try {
     state.pollGeneration++;
-    state.model = 'single_funder';
+    state.model = $('model-select').value;
+    if (!SUPPORTED_MODELS.includes(state.model) || !state.contract.fundingModels.includes(state.model)) {
+      throw new Error(`Funding model ${state.model} is not supported by the selected service`);
+    }
     state.amountSats = getNumberInput('amount-input', 'Amount');
     const creatorRefund = $('refund-addr-input').value.trim();
     state.payoutAddress = $('payout-addr-input').value.trim();
@@ -312,13 +326,16 @@ function renderEscrowInfo() {
 async function showFundingInstructions() {
   const area = $('invoices-area');
   area.replaceChildren();
-  const instruction = await apiRequest('funding_instructions', { escrow_id: state.escrowId }, state.creator);
-  if (instruction.escrow_id !== state.escrowId || typeof instruction.payment_request !== 'string' || !Number.isInteger(instruction.amount_sats)) {
-    throw new Error('Invalid creator funding instructions');
-  }
+  const labels = ['Creator', 'Counterparty'];
+  for (const [index, participant] of state.participants.entries()) {
+    const label = labels[index] || `Participant ${index + 1}`;
+    const instruction = await apiRequest('funding_instructions', { escrow_id: state.escrowId }, participant);
+    if (instruction.escrow_id !== state.escrowId || typeof instruction.payment_request !== 'string' || !Number.isInteger(instruction.amount_sats)) {
+      throw new Error(`Invalid ${label.toLowerCase()} funding instructions`);
+    }
     const card = document.createElement('div');
     card.className = 'invoice-card';
-    text(card, `Creator | pay ${instruction.amount_sats} sats`, 'inv-label');
+    text(card, `${label} | pay ${instruction.amount_sats} sats`, 'inv-label');
     const canvas = document.createElement('canvas');
     card.appendChild(canvas);
     text(card, instruction.payment_request, 'inv-bolt11');
@@ -337,6 +354,7 @@ async function showFundingInstructions() {
     card.appendChild(actions);
     area.appendChild(card);
     await QRCode.toCanvas(canvas, instruction.payment_request, { width: 240, margin: 1, color: { dark: '#000', light: '#fff' } });
+  }
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -476,6 +494,11 @@ function showDone(action, result) {
   text(box, `Result: ${JSON.stringify(result.payout || result.refunds || 'n/a')}`);
   showStep('step-done');
 }
+
+$('model-select').addEventListener('change', () => {
+  state.model = $('model-select').value;
+  $('model-label').textContent = `Funding model: ${state.model}`;
+});
 
 $('btn-restart').addEventListener('click', () => {
   state.pollGeneration++;
