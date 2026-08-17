@@ -249,20 +249,10 @@ function renderSelectedService() {
   text(box, `Networks: ${state.descriptor.content.networks.join(', ')}`);
   const fr = state.descriptor.content.funding_rules;
   text(box, `Funding rules: ${fr.funding_threshold} of ${fr.participant_count}`);
-  text(box, `Supported models: ${state.contract.supportedModels.join(', ')}`);
+  text(box, `Funding model: ${SUPPORTED_MODELS[0]}`);
   text(box, `Release decisions: ${state.contract.releaseDecisions.join(', ')}`);
   text(box, `Schema: ${state.descriptor.schemaUrl}`);
-
-  const modelSelect = $('model-select');
-  modelSelect.replaceChildren();
-  state.contract.supportedModels.forEach((model) => {
-    const option = document.createElement('option');
-    option.value = model;
-    option.textContent = model;
-    modelSelect.appendChild(option);
-  });
-  state.model = modelSelect.value;
-  $('model-label').textContent = `Funding model: ${modelSelect.value}`;
+  state.model = SUPPORTED_MODELS[0];
 }
 
 $('btn-create').addEventListener('click', async () => {
@@ -271,8 +261,8 @@ $('btn-create').addEventListener('click', async () => {
   button.textContent = 'Creating...';
   try {
     state.pollGeneration++;
-    state.model = $('model-select').value;
-    if (!SUPPORTED_MODELS.includes(state.model) || !state.contract.fundingModels.includes(state.model)) {
+    state.model = SUPPORTED_MODELS[0];
+    if (!state.contract.fundingModels.includes(state.model)) {
       throw new Error(`Funding model ${state.model} is not supported by the selected service`);
     }
     state.amountSats = getNumberInput('amount-input', 'Amount');
@@ -494,11 +484,6 @@ function showDone(action, result) {
   text(box, `Result: ${JSON.stringify(result.payout || result.refunds || 'n/a')}`);
   showStep('step-done');
 }
-
-$('model-select').addEventListener('change', () => {
-  state.model = $('model-select').value;
-  $('model-label').textContent = `Funding model: ${state.model}`;
-});
 
 $('btn-restart').addEventListener('click', () => {
   state.pollGeneration++;

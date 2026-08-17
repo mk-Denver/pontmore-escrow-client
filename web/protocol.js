@@ -7,7 +7,7 @@ export const REQUIRED_OPERATIONS = [
   'cancel',
 ];
 
-export const SUPPORTED_MODELS = ['1_of_2', '2_of_2'];
+export const SUPPORTED_MODELS = ['1_of_2'];
 
 const SUPPORTED_SCHEMA_TYPES = ['openapi'];
 
